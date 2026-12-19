@@ -1,91 +1,99 @@
+// Movie Reviews API demo.
+//
+// SECURITY: never hard-code a real API key in this file. Copy
+// js/config.example.js to js/config.js (gitignored) and put your own
+// NYTimes developer key there, or enter it when prompted. The key is
+// kept only in sessionStorage for this browser tab.
 
-// STEP 1: Get your own API key and paste it below…
-const key = 'A60tBZZNXL5eq6oL4Byl7gDiApK9LXu8';
-
-// Grab references to all the DOM elements you'll need to manipulate
 const searchTerm = document.querySelector('.search');
 const searchForm = document.querySelector('form');
-const submitBtn = document.querySelector('.submit');
 const section = document.querySelector('section');
 
-// STEP 2: Add a submit event listener for the search form, referencing the fetchResults function as the callback
-searchForm.addEventListener('submit',fetchResults);
+searchForm.addEventListener('submit', fetchResults);
 
-// The URL for the Article Search API at nytimes.com
-const baseURL = `https://api.nytimes.com/svc/movies/v2/reviews/${searchTerm.value}.json`;
+function getApiKey() {
+  if (window.NYT_API_KEY && window.NYT_API_KEY !== 'YOUR_NYTIMES_API_KEY') {
+    return window.NYT_API_KEY;
+  }
+  let key = sessionStorage.getItem('nytApiKey');
+  if (!key) {
+    key = window.prompt('Enter your NYTimes developer API key (kept only for this tab):') || '';
+    if (key) sessionStorage.setItem('nytApiKey', key);
+  }
+  return key;
+}
 
-// Functions
-function fetchResults(event) 
-{
-    // Use preventDefault() to stop the form submitting
-    event.preventDefault();
+function buildUrl(term, key) {
+  const clean = term.trim().toLowerCase();
+  if (clean === 'all' || clean === 'picks') {
+    return `https://api.nytimes.com/svc/movies/v2/reviews/${clean}.json?api-key=${encodeURIComponent(key)}`;
+  }
+  return `https://api.nytimes.com/svc/movies/v2/reviews/search.json?query=${encodeURIComponent(term.trim())}&api-key=${encodeURIComponent(key)}`;
+}
 
-    // STEP 3: Assemble the full URL, according to the API documentation at the New York Times
-
-   url = "https://api.nytimes.com/svc/movies/v2/reviews/all.json?api-key=A60tBZZNXL5eq6oL4Byl7gDiApK9LXu8";
-
-    // let url = `${baseURL}?api-key=${key}`;  
-
-    // STEP 4: Use fetch() to pass the URL that we built as a request to the API service, then pass the JSON to the displayResults() function
-    fetch(url).then(function (results) {
-        return results.json();
-    }).then(function (json) {
-            displayResults(json);
-        });
-    // console.log(displayResults(json));
-};
-
-function displayResults(json)
- {
-    // STEP 5: Log to the console the results from the API
-    console.log(json);
-
-    // Clear out the old results…
-    while (section.firstChild)
-    {
-            section.removeChild(section.firstChild);
-    };
-
-    // STEP 6: Create the variable articles to capture the movies from the JSON object
-    let movies = json.results;	
-
-    if(movies.length === 0) 
-    {
-        const para = document.createElement('p');
-        para.textContent = 'No results returned.'
-        section.appendChild(para);
+async function fetchResults(event) {
+  event.preventDefault();
+  const term = searchTerm.value.trim();
+  if (!term) {
+    showMessage('Please enter a search term, or use "all" / "picks".');
+    return;
+  }
+  const key = getApiKey();
+  if (!key) {
+    showMessage('An NYTimes API key is required. See README.md for how to add your own.');
+    return;
+  }
+  showMessage('Loading reviews…');
+  try {
+    const response = await fetch(buildUrl(term, key));
+    if (!response.ok) {
+      throw new Error(`NYTimes API returned ${response.status}. Check that your API key is valid.`);
     }
-     else 
-    {
-        for(let i = 0; i < movies.length; i++) 
-        {
-            const movie = document.createElement('movie');
-            const heading = document.createElement('h2');
-            const link = document.createElement('a');
-            const img = document.createElement('img');
-            const para1 = document.createElement('p');
+    const json = await response.json();
+    displayResults(json);
+  } catch (error) {
+    showMessage(`Could not load reviews: ${error.message}`);
+  }
+}
 
-            const current = movies[i];
-            console.log(current);
+function showMessage(text) {
+  section.replaceChildren();
+  const para = document.createElement('p');
+  para.textContent = text;
+  section.appendChild(para);
+}
 
-            // STEP 7: Look at the console output from the API…
-            link.href = current.link.url;
-            link.textContent = "Click here to read a review of movie";
-            link.textContent = current.link.suggested_link_text;
-            para1.textContent = current.summary_short;
+function displayResults(json) {
+  section.replaceChildren();
+  const movies = Array.isArray(json.results) ? json.results : [];
+  if (movies.length === 0) {
+    showMessage('No results returned.');
+    return;
+  }
+  for (const current of movies) {
+    const article = document.createElement('article');
+    const heading = document.createElement('h2');
+    const link = document.createElement('a');
+    const para = document.createElement('p');
 
-                img.src = current.multimedia.src;
-                img.alt = current.multimedia.type;
+    if (current.link && current.link.url) {
+      link.href = current.link.url;
+      link.textContent = current.link.suggested_link_text || current.display_title || 'Read the review';
+    } else {
+      link.textContent = current.display_title || 'Untitled review';
+    }
+    heading.appendChild(link);
+    article.appendChild(heading);
 
-            // STEP 8: Put each article together as an ARTICLE element and append it as a child of the SECTION element in the HTML
-            movie.appendChild(heading);
-            heading.appendChild(link);
-            movie.appendChild(img);
-            movie.appendChild(para1);
-            section.append(movie);
+    if (current.multimedia && current.multimedia.src) {
+      const img = document.createElement('img');
+      img.src = current.multimedia.src;
+      img.alt = current.display_title ? `Still from ${current.display_title}` : '';
+      article.appendChild(img);
+    }
 
-        };
-    };
-};
-
-// This example adapted from "Third-party APIs" at https://developer.mozilla.org/en-US/docs/Learn/JavaScript/Client-side_web_APIs/Third_party_APIs
+    para.textContent = current.summary_short || '';
+    article.appendChild(para);
+    section.appendChild(article);
+  }
+}
